@@ -115,6 +115,10 @@ async function main() {
         sourceBranch: { type: "string" },
         destBranch: { type: "string" },
         description: { type: "string" },
+        useDefaultReviewers: {
+          type: "boolean",
+          description:"Server only: resolve the repository's configured default reviewers and add them to the PR (default: true).",
+        },
       },
     },
     handler: async (args: any) => {
@@ -143,6 +147,7 @@ async function main() {
         sourceBranch,
         destBranch,
         description: (args!.description as string) || "",
+        useDefaultReviewers: args!.useDefaultReviewers as boolean | undefined,
       });
       return { content: jsonOut(data) };
     },
