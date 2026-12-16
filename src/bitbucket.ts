@@ -263,6 +263,35 @@ export class BitbucketClient {
     }
   }
 
+  async getDefaultReviewers(
+    workspace: string,
+    repoSlug: string,
+    sourceBranch: string,
+    destBranch: string
+): Promise<string[]> {
+    // default-reviewers lives outside /rest/api/1.0 — derive server root
+    const serverRoot = this.baseUrl.replace(/\/rest\/api\/.*$/, "");
+    const repo = await this.getRepo(workspace, repoSlug); // has .id
+    const qs = new URLSearchParams({
+        sourceRepoId: String(repo.id),
+        sourceRefId: `refs/heads/${sourceBranch}`,
+        targetRepoId: String(repo.id),
+        targetRefId: `refs/heads/${destBranch}`,
+    });
+    const groups = await this.request(
+        `${serverRoot}/rest/default-reviewers/1.0/projects/${encodeURIComponent(workspace)}` +
+            `/repos/${encodeURIComponent(repoSlug)}/reviewers?${qs.toString()}`
+    );
+    const authorSlug = this.email.split("@")[0];
+    return (groups || [])
+        .flatMap((g: any) => (Array.isArray(g?.users) ? g.users : [g]))
+        .filter(
+            (u: any) =>
+                u?.name && u.name !== authorSlug && u.emailAddress !== this.email
+        )
+        .map((u: any) => u.name);
+  }
+
   async createPullRequest(
     workspace: string,
     repoSlug: string,
@@ -293,46 +322,50 @@ export class BitbucketClient {
         }
       );
     } else {
-      // Bitbucket Server format
-      const body = {
+    const body: any = {
         title: args.title,
         description: args.description || "",
         state: "OPEN",
         open: true,
         closed: false,
         fromRef: {
-          id: `refs/heads/${args.sourceBranch}`,
-          repository: {
-            slug: repoSlug,
-            name: null,
-            project: {
-              key: workspace,
+            id: `refs/heads/${args.sourceBranch}`,
+            repository: {
+                slug: repoSlug,
+                name: null,
+                project: { key: workspace },
             },
-          },
         },
         toRef: {
-          id: `refs/heads/${args.destBranch}`,
-          repository: {
-            slug: repoSlug,
-            name: null,
-            project: {
-              key: workspace,
+            id: `refs/heads/${args.destBranch}`,
+            repository: {
+                slug: repoSlug,
+                name: null,
+                project: { key: workspace },
             },
-          },
         },
         locked: false,
-        reviewers: [],
-      };
-      return this.request(
-        `/projects/${encodeURIComponent(workspace)}/repos/${encodeURIComponent(
-          repoSlug
-        )}/pull-requests`,
-        {
-          method: "POST",
-          body: JSON.stringify(body),
+    };
+    if (args.useDefaultReviewers !== false) {
+        try {
+            const defaults = await this.getDefaultReviewers(
+                workspace, repoSlug, args.sourceBranch, args.destBranch
+            );
+            if (defaults.length) {
+                body.reviewers = defaults.map((name) => ({ user: { name } }));
+            }
+        } catch (e) {
+            // graceful degradation: create the PR with no reviewers, as before
+            console.error(
+                "[createPullRequest] default-reviewer lookup failed, creating PR without reviewers",
+                e
+            );
         }
-      );
     }
+    return this.request(
+        `/projects/${encodeURIComponent(workspace)}/repos/${encodeURIComponent(repoSlug)}/pull-requests`,
+        { method: "POST", body: JSON.stringify(body) }
+    );
   }
 
   async listBranches(workspace: string, repoSlug: string) {
