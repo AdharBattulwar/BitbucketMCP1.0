@@ -278,7 +278,7 @@ export class BitbucketClient {
         targetRepoId: String(repo.id),
         targetRefId: `refs/heads/${destBranch}`,
     });
-    const groups = await this.request(
+    const groups = await this.request<any[]>(
         `${serverRoot}/rest/default-reviewers/1.0/projects/${encodeURIComponent(workspace)}` +
             `/repos/${encodeURIComponent(repoSlug)}/reviewers?${qs.toString()}`
     );
@@ -300,6 +300,7 @@ export class BitbucketClient {
       sourceBranch: string;
       destBranch: string;
       description?: string;
+      useDefaultReviewers?: boolean;
     }
   ) {
     console.log(
